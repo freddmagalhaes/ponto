@@ -11,15 +11,17 @@ import {
   PermissionsAndroid,
   Alert
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { sharePontoReport } from './shareReport';
 import { PONTO_URL } from './config';
 
-export default function PontoScreen({ freshLogin = false, onSession, onOpenSettings }: {
+export default function PontoScreen({ freshLogin = false, onSession, onOpenSettings, onTheme, blocked = false, theme = 'light' }: {
   freshLogin?: boolean;
   onSession?: (signedIn: boolean) => void;
   onOpenSettings?: () => void;
+  onTheme?: (theme: 'dark' | 'light') => void;
+  blocked?: boolean;
+  theme?: 'dark' | 'light';
 }) {
   const [currentUrl, setCurrentUrl] = useState(freshLogin ? PONTO_URL + '/login?ponto_login=1' : PONTO_URL);
   const [inputUrl, setInputUrl] = useState(PONTO_URL);
@@ -29,6 +31,8 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
   const [errorMessage, setErrorMessage] = useState('');
 
   const webViewRef = useRef<WebView<object>>(null);
+  const locationRequested = useRef(false);
+  const backgroundColor = theme === 'dark' ? '#09090b' : '#f8fafc';
 
   // Solicita permissão de geolocalização no Android nativo para o WebView
   useEffect(() => {
@@ -54,12 +58,16 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
       }
     };
 
-    requestLocationPermission();
-  }, []);
+    if (!blocked && !locationRequested.current) {
+      locationRequested.current = true;
+      void requestLocationPermission();
+    }
+  }, [blocked]);
 
   // Trata o botão Voltar físico do Android para navegar dentro do WebView
   useEffect(() => {
     const onBackPress = () => {
+      if (blocked) return true;
       if (canGoBack && webViewRef.current) {
         webViewRef.current.goBack();
         return true;
@@ -69,7 +77,7 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backHandler.remove();
-  }, [canGoBack]);
+  }, [blocked, canGoBack]);
 
   const handleReload = () => {
     setHasError(false);
@@ -110,6 +118,13 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
         if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin) onOpenSettings?.();
         return;
       }
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_THEME') {
+        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin && 'theme' in message && (message.theme === 'light' || message.theme === 'dark')) {
+          onTheme?.(message.theme);
+        }
+        return;
+      }
+      if (blocked) return;
       await sharePontoReport(nativeEvent.data);
     } catch {
       Alert.alert('Erro ao exportar PDF', 'Não foi possível preparar o relatório para compartilhamento.');
@@ -117,7 +132,7 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <View style={styles.container}>
 
       {/* Barra superior de controle rápido (configuração de URL) */}
       {showConfig && (
@@ -146,7 +161,7 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
           ref={webViewRef}
           source={{ uri: currentUrl }}
           applicationNameForUserAgent="PontoAppSettings/1"
-          style={styles.webView}
+          style={[styles.webView, { backgroundColor }]}
           javaScriptEnabled={true}
           domStorageEnabled={true}
           geolocationEnabled={true}
@@ -154,9 +169,9 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
           startInLoadingState={true}
           onMessage={handleMessage}
           renderLoading={() => (
-            <View style={styles.loadingContainer}>
+            <View style={[styles.loadingContainer, { backgroundColor }]}>
               <ActivityIndicator size="large" color="#16a34a" />
-              <Text style={styles.loadingText}>Carregando PontoApp...</Text>
+              <Text style={[styles.loadingText, { color: theme === 'dark' ? '#a1a1aa' : '#475569' }]}>Carregando PontoApp...</Text>
             </View>
           )}
           onNavigationStateChange={(navState) => {
@@ -192,21 +207,19 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
           </View>
         </View>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
   },
   webView: {
     flex: 1,
   },
   loadingContainer: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#ffffff',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -214,7 +227,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 15,
     fontWeight: '500',
-    color: '#374151',
   },
   configBar: {
     flexDirection: 'row',

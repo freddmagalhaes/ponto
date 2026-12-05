@@ -57,13 +57,6 @@ export default function App() {
   }, [setEmployeeData, setLoading, setUser]);
 
   useEffect(() => {
-    // Aplica o tema salvo no carregamento
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-
     // Check active sessions and sets the user
     const ready = prepareSession.then(({ error }) => {
       if (error) throw error;
@@ -97,13 +90,19 @@ export default function App() {
     );
 
     return () => subscription.unsubscribe();
-  }, [setUser, setLoading, fetchEmployee, theme]);
+  }, [setUser, setLoading, fetchEmployee]);
 
   useEffect(() => {
     if (isLoading || (freshLogin && new URLSearchParams(window.location.search).has('ponto_login'))) return;
     const bridge = (window as NativeWindow).ReactNativeWebView;
     bridge?.postMessage(JSON.stringify({ type: 'PONTO_SESSION', signedIn: Boolean(user) }));
   }, [isLoading, user]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const bridge = (window as NativeWindow).ReactNativeWebView;
+    bridge?.postMessage(JSON.stringify({ type: 'PONTO_THEME', theme }));
+  }, [theme]);
 
   if (isLoading) {
     return (

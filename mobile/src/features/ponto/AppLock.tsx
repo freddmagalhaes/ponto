@@ -1,44 +1,82 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 
 const preferenceKey = 'ponto.local-lock.v1';
+const themeKey = 'ponto.theme.v1';
 const supported = Platform.OS !== 'ios' || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
-type SessionView = (props: { freshLogin: boolean; onSession: (signedIn: boolean) => void; onOpenSettings: () => void }) => ReactNode;
+type Theme = 'light' | 'dark';
+type SessionView = (props: {
+  freshLogin: boolean;
+  blocked: boolean;
+  theme: Theme;
+  onSession: (signedIn: boolean) => void;
+  onOpenSettings: () => void;
+  onTheme: (theme: Theme) => void;
+}) => ReactNode;
+
+const colors = {
+  light: { background: '#f8fafc', card: '#ffffff', text: '#0f172a', muted: '#475569', border: '#cbd5e1', primary: '#166534', buttonText: '#ffffff', badge: '#dcfce7' },
+  dark: { background: '#09090b', card: '#09090b', text: '#fafafa', muted: '#a1a1aa', border: '#27272a', primary: '#22c55e', buttonText: '#052e16', badge: '#052e16' },
+};
 
 export default function AppLock({ children }: { children: SessionView }) {
+  const systemTheme = useColorScheme();
+  const [pontoTheme, setPontoTheme] = useState<Theme>();
+  const theme = pontoTheme ?? (systemTheme === 'dark' ? 'dark' : 'light');
+  const palette = colors[theme];
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [locked, setLocked] = useState(true);
+  const [canLoadPonto, setCanLoadPonto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const pending = useRef(false);
+  const prompted = useRef(false);
+  const [appState, setAppState] = useState(AppState.currentState);
   const [signedIn, setSignedIn] = useState(false);
   const [settings, setSettings] = useState(false);
   const [freshLogin, setFreshLogin] = useState(false);
-  const [sessionReset, setSessionReset] = useState(false);
+  const [webViewKey, setWebViewKey] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    void SecureStore.getItemAsync(themeKey).then(value => {
+      if (mounted && (value === 'light' || value === 'dark')) setPontoTheme(current => current ?? value);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
 
   function onSession(active: boolean) {
+    if (active && freshLogin) return;
     setSignedIn(active);
     if (active) return;
+
     setSettings(false);
-    setSessionReset(true);
     setFreshLogin(false);
     setLocked(false);
+    setCanLoadPonto(true);
     if (enabled) {
       setEnabled(false);
-      void SecureStore.setItemAsync(preferenceKey, 'disabled').catch(() => {});
+      void SecureStore.setItemAsync(preferenceKey, 'disabled').catch(() => {
+        setMessage('Não foi possível salvar a preferência de biometria neste aparelho.');
+      });
     }
   }
 
   useEffect(() => {
     let mounted = true;
     void SecureStore.getItemAsync(preferenceKey).then(value => {
-      if (mounted) setEnabled(value === 'enabled');
+      if (!mounted) return;
+      const protectedApp = value === 'enabled';
+      setEnabled(protectedApp);
+      setLocked(protectedApp);
+      setCanLoadPonto(!protectedApp);
     }).catch(() => {
       if (mounted) setMessage('Não foi possível ler a proteção do app. Tente novamente.');
     });
@@ -47,15 +85,16 @@ export default function AppLock({ children }: { children: SessionView }) {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
+      setAppState(state);
       if (state === 'background' && !pending.current) {
-        setSettings(false);
+        prompted.current = false;
         setLocked(true);
       }
     });
     return () => subscription.remove();
   }, []);
 
-  async function authenticate(purpose: 'enable' | 'unlock' | 'disable') {
+  const authenticate = useCallback(async (purpose: 'enable' | 'unlock' | 'disable') => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -72,110 +111,183 @@ export default function AppLock({ children }: { children: SessionView }) {
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: purpose === 'enable' ? 'Ativar biometria no Ponto' : 'Confirme sua identidade no Ponto',
         cancelLabel: 'Cancelar',
-        fallbackLabel: purpose === 'enable' ? '' : 'Usar código do aparelho',
-        disableDeviceFallback: purpose === 'enable',
+        disableDeviceFallback: purpose !== 'disable',
         biometricsSecurityLevel: 'strong',
       });
       if (!result.success) {
-        setMessage('Autenticação não concluída. Você pode tentar novamente.');
+        if (result.error === 'not_enrolled' || result.error === 'not_available') {
+          setMessage('O aparelho não tem uma biometria compatível disponível. Confira as configurações do celular.');
+        } else if (result.error === 'lockout') {
+          setMessage('O aparelho bloqueou a biometria. Aguarde ou entre com e-mail e senha.');
+        } else if (result.error !== 'user_cancel' && result.error !== 'app_cancel' && result.error !== 'system_cancel') {
+          setMessage('A biometria não foi confirmada. Você pode tentar novamente.');
+        }
         return;
       }
+
       if (purpose !== 'unlock') {
         await SecureStore.setItemAsync(preferenceKey, purpose === 'enable' ? 'enabled' : 'disabled');
         setEnabled(purpose === 'enable');
       }
-      if (AppState.currentState !== 'background') setLocked(false);
+      setCanLoadPonto(true);
+      setLocked(false);
     } catch {
       setMessage('Não foi possível concluir a autenticação. Tente novamente.');
     } finally {
       pending.current = false;
       setBusy(false);
     }
+  }, []);
+
+  const showLock = enabled === null || (enabled && locked);
+  const showSettings = settings && !showLock;
+  const blocked = showLock || showSettings;
+
+  useEffect(() => {
+    if (enabled && locked && !freshLogin && !busy && !prompted.current && appState === 'active') {
+      prompted.current = true;
+      void authenticate('unlock');
+    }
+  }, [appState, authenticate, busy, enabled, freshLogin, locked]);
+
+  function retryLogin() {
+    setMessage('');
+    setWebViewKey(key => key + 1);
+    setFreshLogin(true);
   }
 
-  const showLock = enabled === null || (enabled && locked && (signedIn || !sessionReset));
-  const mountPonto = !showLock || freshLogin;
-
   return (
-    <View style={styles.container}>
-      {mountPonto ? (
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      {(canLoadPonto || freshLogin) && (
         <SafeAreaView
-          edges={['top']}
           style={styles.container}
-          importantForAccessibility={showLock ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={showLock}
-          pointerEvents={showLock ? 'none' : 'auto'}
+          importantForAccessibility={blocked ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={blocked}
+          pointerEvents={blocked ? 'none' : 'auto'}
         >
-          {children({
-            freshLogin,
-            onSession,
-            onOpenSettings: () => { if (signedIn && !showLock) setSettings(true); },
-          })}
-        </SafeAreaView>
-      ) : null}
-      {showLock && (
-        <SafeAreaView style={[styles.center, StyleSheet.absoluteFill]}>
-          <Text accessibilityRole="header" style={styles.title}>PontoApp</Text>
-          {enabled === null && !message ? <ActivityIndicator color="#166534" /> : null}
-          {enabled === true && !freshLogin && (
-            <>
-              <Text style={styles.copy}>Desbloqueie o app para acessar seu ponto.</Text>
-              <LockButton label="Desbloquear com biometria" busy={busy} onPress={() => void authenticate('unlock')} />
-              <LockButton label="Entrar com e-mail e senha" busy={busy} onPress={() => {
-                setMessage('');
-                setFreshLogin(true);
-              }} />
-            </>
-          )}
-          {enabled === true && freshLogin && (
-            <>
-              <ActivityIndicator color="#166534" />
-              <Text style={styles.copy}>Preparando um novo login. Confira a conexão com a internet.</Text>
-              <LockButton label="Cancelar" busy={false} onPress={() => setFreshLogin(false)} />
-            </>
-          )}
-          {message ? <Text accessibilityRole="alert" style={styles.copy}>{message}</Text> : null}
-          {enabled === null && message ? (
-            <LockButton label="Tentar novamente" busy={false} onPress={() => {
-              setMessage('');
-              setLoadAttempt(attempt => attempt + 1);
-            }} />
-          ) : null}
+          <View key={webViewKey} style={styles.container}>
+            {children({
+              freshLogin,
+              blocked,
+              theme,
+              onTheme: value => {
+                if (value !== pontoTheme) {
+                  setPontoTheme(value);
+                  void SecureStore.setItemAsync(themeKey, value).catch(() => {});
+                }
+              },
+              onSession,
+              onOpenSettings: () => {
+                if (signedIn && !showLock) {
+                  setMessage('');
+                  setSettings(true);
+                }
+              },
+            })}
+          </View>
         </SafeAreaView>
       )}
-      <Modal visible={settings && !showLock} animationType="slide" onRequestClose={() => setSettings(false)}>
-        <SafeAreaView style={styles.center}>
-          <Text accessibilityRole="header" style={styles.title}>Configurações</Text>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>Segurança</Text>
-          <Text style={styles.copy}>Desbloqueio do Ponto neste aparelho</Text>
-          <Text style={styles.copy}>{enabled ? 'Biometria ativada' : 'Biometria desativada'}</Text>
-          {message ? <Text accessibilityRole="alert" style={styles.copy}>{message}</Text> : null}
-          <LockButton
-            label={enabled ? 'Desativar biometria' : 'Ativar biometria'}
-            busy={busy}
-            onPress={() => void authenticate(enabled ? 'disable' : 'enable')}
-          />
-          <LockButton label="Voltar ao Ponto" busy={busy} onPress={() => setSettings(false)} />
+      {showLock && (
+        <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} accessibilityViewIsModal>
+          <ScrollView contentContainerStyle={styles.lockContent} keyboardShouldPersistTaps="handled">
+            <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>PontoApp</Text>
+              {enabled === null && !message && <ActivityIndicator color={palette.primary} />}
+              {enabled === true && !freshLogin && (
+                <>
+                  <Text style={[styles.copy, { color: palette.muted }]}>Confirme sua identidade para desbloquear o app.</Text>
+                  <LockButton palette={palette} label={busy ? 'Verificando…' : 'Desbloquear com biometria'} disabled={busy} onPress={() => void authenticate('unlock')} />
+                  <LockButton palette={palette} secondary label="Entrar com e-mail e senha" disabled={busy} onPress={retryLogin} />
+                </>
+              )}
+              {enabled === true && freshLogin && (
+                <>
+                  <ActivityIndicator color={palette.primary} />
+                  <Text style={[styles.copy, { color: palette.muted }]}>Preparando um novo login. Confira a conexão com a internet.</Text>
+                  <LockButton palette={palette} secondary label="Tentar novamente" onPress={retryLogin} />
+                  <LockButton palette={palette} secondary label="Voltar" onPress={() => {
+                    setFreshLogin(false);
+                    setWebViewKey(key => key + 1);
+                  }} />
+                </>
+              )}
+              {message ? <Text accessibilityRole="alert" style={[styles.copy, { color: palette.text }]}>{message}</Text> : null}
+              {enabled === null && message ? (
+                <LockButton palette={palette} label="Tentar novamente" onPress={() => {
+                  setMessage('');
+                  setLoadAttempt(attempt => attempt + 1);
+                }} />
+              ) : null}
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      )}
+      <Modal visible={showSettings} animationType="slide" presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setSettings(false)}>
+        <SafeAreaView style={[styles.container, { backgroundColor: palette.background }]}>
+          <View style={[styles.header, { backgroundColor: palette.card, borderColor: palette.border }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao Ponto" onPress={() => setSettings(false)} style={styles.back}>
+              <Text style={[styles.backArrow, { color: palette.text }]}>‹</Text>
+            </Pressable>
+            <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>Configurações</Text>
+          </View>
+          <ScrollView contentContainerStyle={styles.settingsContent}>
+            <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>Segurança</Text>
+            <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
+              <View style={styles.cardHeader}>
+                <Text style={[styles.label, { color: palette.text }]}>Biometria</Text>
+                <Text style={[styles.badge, { color: enabled ? palette.primary : palette.muted, backgroundColor: enabled ? palette.badge : palette.background }]}>
+                  {enabled ? 'Ativada' : 'Desativada'}
+                </Text>
+              </View>
+              <Text style={[styles.copy, { color: palette.muted }]}>Use a digital ou o reconhecimento facial do aparelho para desbloquear a sessão do Ponto.</Text>
+              {message ? <Text accessibilityRole="alert" style={[styles.copy, { color: palette.text }]}>{message}</Text> : null}
+              <LockButton
+                palette={palette}
+                secondary={Boolean(enabled)}
+                label={busy ? 'Verificando…' : enabled ? 'Desativar biometria' : 'Ativar biometria'}
+                disabled={busy}
+                onPress={() => void authenticate(enabled ? 'disable' : 'enable')}
+              />
+            </View>
+          </ScrollView>
         </SafeAreaView>
       </Modal>
     </View>
   );
 }
 
-function LockButton({ label, busy, onPress }: { label: string; busy: boolean; onPress: () => void }) {
+function LockButton({ label, palette, secondary = false, disabled = false, onPress }: {
+  label: string;
+  palette: typeof colors.light;
+  secondary?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   return (
-    <Pressable accessibilityRole="button" disabled={busy} onPress={onPress} style={styles.button}>
-      <Text style={styles.buttonText}>{busy ? 'Verificando…' : label}</Text>
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[
+      styles.button,
+      { borderColor: secondary ? palette.border : palette.primary, backgroundColor: secondary ? palette.card : palette.primary, opacity: disabled ? 0.65 : 1 },
+    ]}>
+      <Text style={[styles.buttonText, { color: secondary ? palette.text : palette.buttonText }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#ffffff' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, backgroundColor: '#f0fdf4' },
-  title: { color: '#14532d', fontSize: 30, fontWeight: '700' },
-  sectionTitle: { color: '#14532d', fontSize: 19, fontWeight: '600' },
-  copy: { color: '#1f2937', textAlign: 'center', fontSize: 15 },
-  button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18 },
-  buttonText: { color: '#166534', fontWeight: '700', fontSize: 15 },
+  container: { flex: 1 },
+  lockContent: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  header: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1, gap: 4 },
+  headerTitle: { fontSize: 17, fontWeight: '700' },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backArrow: { fontSize: 32, lineHeight: 36 },
+  settingsContent: { padding: 16, gap: 16 },
+  title: { fontSize: 25, fontWeight: '700' },
+  card: { borderWidth: 1, borderRadius: 12, gap: 14, padding: 18, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  cardHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  label: { fontSize: 17, fontWeight: '600' },
+  badge: { fontSize: 13, fontWeight: '600', paddingVertical: 4, paddingHorizontal: 9, borderRadius: 12 },
+  copy: { fontSize: 15, lineHeight: 22 },
+  button: { minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1 },
+  buttonText: { fontWeight: '600', fontSize: 15, textAlign: 'center' },
 });
