@@ -14,6 +14,9 @@ import {
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { sharePontoReport } from './shareReport';
 import { PONTO_URL } from './config';
+import { handleAuthStorage } from './authStorage';
+
+const pontoOrigin = new URL(PONTO_URL).origin;
 
 export default function PontoScreen({ freshLogin = false, onSession, onSignOut, onOpenSettings, onTheme, blocked = false, theme = 'light' }: {
   freshLogin?: boolean;
@@ -107,24 +110,38 @@ export default function PontoScreen({ freshLogin = false, onSession, onSignOut, 
 
   const handleMessage = async ({ nativeEvent }: WebViewMessageEvent) => {
     try {
-      if (new URL(nativeEvent.url).origin !== new URL(currentUrl).origin) return;
+      const origin = new URL(nativeEvent.url).origin;
+      if (origin !== new URL(currentUrl).origin) return;
       const message: unknown = JSON.parse(nativeEvent.data);
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_AUTH_STORAGE') {
+        if (origin !== pontoOrigin) return;
+        const reply = await handleAuthStorage(message);
+        if (reply) {
+          webViewRef.current?.injectJavaScript(`
+            if (window.location.origin === ${JSON.stringify(pontoOrigin)}) {
+              window.dispatchEvent(new CustomEvent('ponto:auth-storage', { detail: ${JSON.stringify(reply)} }));
+            }
+            true;
+          `);
+        }
+        return;
+      }
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_SESSION') {
-        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin && 'signedIn' in message && typeof message.signedIn === 'boolean') {
+        if (origin === pontoOrigin && 'signedIn' in message && typeof message.signedIn === 'boolean') {
           onSession?.(message.signedIn, 'userId' in message && typeof message.userId === 'string' ? message.userId : null);
         }
         return;
       }
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_SIGN_OUT') {
-        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin) onSignOut?.();
+        if (origin === pontoOrigin) onSignOut?.();
         return;
       }
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_OPEN_SETTINGS') {
-        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin) onOpenSettings?.();
+        if (origin === pontoOrigin) onOpenSettings?.();
         return;
       }
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_THEME') {
-        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin && 'theme' in message && (message.theme === 'light' || message.theme === 'dark')) {
+        if (origin === pontoOrigin && 'theme' in message && (message.theme === 'light' || message.theme === 'dark')) {
           onTheme?.(message.theme);
         }
         return;
@@ -165,7 +182,7 @@ export default function PontoScreen({ freshLogin = false, onSession, onSignOut, 
         <WebView<object>
           ref={webViewRef}
           source={{ uri: currentUrl }}
-          applicationNameForUserAgent="PontoAppSettings/1"
+          applicationNameForUserAgent={new URL(currentUrl).origin === pontoOrigin ? 'PontoAppSettings/2' : undefined}
           style={[styles.webView, { backgroundColor }]}
           javaScriptEnabled={true}
           domStorageEnabled={true}

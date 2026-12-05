@@ -40,6 +40,6 @@ O perfil preview gera um APK Android assinado para instalar no aparelho e usar s
 npx eas-cli@27.11.0 build --platform android --profile preview
 ```
 
-Entre na conta e abra **Menu → Configurações → Segurança → Ativar biometria**. Confirme a digital ou o rosto no aviso do sistema. Envie o app para segundo plano e abra-o novamente para testar. O Ponto solicita a biometria e, após a confirmação, retoma a sessão aberta. A opção **Entrar com e-mail e senha** encerra a sessão local e inicia um login novo. Sair da conta desativa a biometria do app para permitir a troca de conta. A preferência fica no armazenamento seguro e a verificação biométrica acontece no aparelho.
+Entre na conta e abra **Menu → Configurações → Segurança → Ativar biometria**. Confirme a digital ou o rosto no aviso do sistema. Envie o app para segundo plano e abra-o novamente para testar. O Ponto solicita a biometria e, após a confirmação, retoma a sessão válida. A opção **Entrar com e-mail e senha** encerra a sessão local e inicia um login novo. Sair da conta desativa a biometria do app para permitir a troca de conta. A sessão e a preferência ficam no armazenamento seguro do aparelho. A senha de acesso não é armazenada pelo app.
 
 No Android o comportamento pode ser testado também pelo Expo Go. No iPhone, Face ID requer um build próprio e a distribuição para aparelhos físicos depende do provisionamento Apple. O APK funciona sem o servidor Metro, mas o sistema de ponto ainda precisa de internet. A marcação offline continua prevista no plano.

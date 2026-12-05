@@ -44,7 +44,7 @@ export default function DashboardLayout() {
   }, [location.pathname]);
 
   const bridge = (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } }).ReactNativeWebView;
-  const showAppSettings = Boolean(bridge) && navigator.userAgent.includes('PontoAppSettings/1');
+  const showAppSettings = Boolean(bridge) && /\bPontoAppSettings\/[12]\b/.test(navigator.userAgent);
 
   function openAppSettings() {
     setMobileMenuOpen(false);

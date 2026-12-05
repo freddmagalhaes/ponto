@@ -3,6 +3,7 @@ import { useEffect, useCallback } from 'react';
 import { supabase } from './services/supabase';
 import { useAuthStore } from './store/useAuth';
 import { useThemeStore } from './store/useTheme';
+import { usesNativeAuthStorage } from './services/pontoAuthStorage';
 
 // Layouts
 import AuthLayout from './layouts/AuthLayout';
@@ -24,7 +25,7 @@ import ResetPassword from './pages/ResetPassword';
 
 // A fresh sign-in requested by the native lock must finish before rendering protected routes.
 type NativeWindow = Window & { ReactNativeWebView?: { postMessage: (message: string) => void } };
-const freshLogin = Boolean((window as NativeWindow).ReactNativeWebView)
+const freshLogin = (usesNativeAuthStorage() || Boolean((window as NativeWindow).ReactNativeWebView))
   && new URLSearchParams(window.location.search).get('ponto_login') === '1';
 const prepareSession = freshLogin ? supabase.auth.signOut({ scope: 'local' }) : Promise.resolve({ error: null });
 
