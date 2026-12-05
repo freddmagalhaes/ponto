@@ -85,7 +85,7 @@ export default function DashboardLayout() {
             </div>
           </div>
           <button 
-            onClick={() => signOut()}
+            onClick={() => void signOut().catch(() => window.alert('Não foi possível sair. Tente novamente.'))}
             className="w-full flex items-center space-x-3 px-4 py-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors"
           >
             <LogOut className="w-5 h-5" />
@@ -158,7 +158,7 @@ export default function DashboardLayout() {
           <button 
             onClick={() => {
               setMobileMenuOpen(false);
-              signOut();
+              void signOut().catch(() => window.alert('Não foi possível sair. Tente novamente.'));
             }}
             className="w-full flex items-center space-x-3 px-3 py-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors"
           >

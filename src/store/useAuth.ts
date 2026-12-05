@@ -1,3 +1,4 @@
+import { supabase } from '../services/supabase';
 import { create } from 'zustand';
 import type { User, Session } from '@supabase/supabase-js';
 
@@ -24,7 +25,7 @@ interface AuthState {
   setUser: (user: User | null, session: Session | null) => void;
   setEmployeeData: (data: Employee | null) => void;
   setLoading: (isLoading: boolean) => void;
-  signOut: () => void;
+  signOut: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -35,5 +36,9 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user, session) => set({ user, session }),
   setEmployeeData: (employeeData) => set({ employeeData }),
   setLoading: (isLoading) => set({ isLoading }),
-  signOut: () => set({ user: null, session: null, employeeData: null }),
+  signOut: async () => {
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) throw error;
+    set({ user: null, session: null, employeeData: null });
+  },
 }));

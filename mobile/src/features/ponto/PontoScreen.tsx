@@ -16,8 +16,11 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { sharePontoReport } from './shareReport';
 import { PONTO_URL } from './config';
 
-export default function PontoScreen() {
-  const [currentUrl, setCurrentUrl] = useState(PONTO_URL);
+export default function PontoScreen({ freshLogin = false, onSession }: {
+  freshLogin?: boolean;
+  onSession?: (signedIn: boolean) => void;
+}) {
+  const [currentUrl, setCurrentUrl] = useState(freshLogin ? PONTO_URL + '/login?ponto_login=1' : PONTO_URL);
   const [inputUrl, setInputUrl] = useState(PONTO_URL);
   const [showConfig, setShowConfig] = useState(false);
   const [canGoBack, setCanGoBack] = useState(false);
@@ -95,6 +98,13 @@ export default function PontoScreen() {
   const handleMessage = async ({ nativeEvent }: WebViewMessageEvent) => {
     try {
       if (new URL(nativeEvent.url).origin !== new URL(currentUrl).origin) return;
+      const message: unknown = JSON.parse(nativeEvent.data);
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_SESSION') {
+        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin && 'signedIn' in message && typeof message.signedIn === 'boolean') {
+          onSession?.(message.signedIn);
+        }
+        return;
+      }
       await sharePontoReport(nativeEvent.data);
     } catch {
       Alert.alert('Erro ao exportar PDF', 'Não foi possível preparar o relatório para compartilhamento.');

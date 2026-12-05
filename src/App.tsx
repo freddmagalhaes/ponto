@@ -22,6 +22,12 @@ import Compliance from './pages/Compliance';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 
+// A fresh sign-in requested by the native lock must finish before rendering protected routes.
+type NativeWindow = Window & { ReactNativeWebView?: { postMessage: (message: string) => void } };
+const freshLogin = Boolean((window as NativeWindow).ReactNativeWebView)
+  && new URLSearchParams(window.location.search).get('ponto_login') === '1';
+const prepareSession = freshLogin ? supabase.auth.signOut({ scope: 'local' }) : Promise.resolve({ error: null });
+
 export default function App() {
   const { user, isLoading, setUser, setLoading, setEmployeeData } = useAuthStore();
   const { theme } = useThemeStore();
@@ -59,7 +65,14 @@ export default function App() {
     }
 
     // Check active sessions and sets the user
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const ready = prepareSession.then(({ error }) => {
+      if (error) throw error;
+      if (freshLogin && new URLSearchParams(window.location.search).has('ponto_login')) {
+        window.history.replaceState(null, '', '/login');
+      }
+      return supabase.auth.getSession();
+    });
+    ready.then(({ data: { session } }) => {
       setUser(session?.user ?? null, session);
       if (session?.user) {
         fetchEmployee(session.user.id);
@@ -85,6 +98,12 @@ export default function App() {
 
     return () => subscription.unsubscribe();
   }, [setUser, setLoading, fetchEmployee, theme]);
+
+  useEffect(() => {
+    if (isLoading || (freshLogin && new URLSearchParams(window.location.search).has('ponto_login'))) return;
+    const bridge = (window as NativeWindow).ReactNativeWebView;
+    bridge?.postMessage(JSON.stringify({ type: 'PONTO_SESSION', signedIn: Boolean(user) }));
+  }, [isLoading, user]);
 
   if (isLoading) {
     return (
