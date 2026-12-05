@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   ShieldCheck,
+  Settings,
   LogOut, 
   Fingerprint,
   Sun,
@@ -42,6 +43,25 @@ export default function DashboardLayout() {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
+  const bridge = (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } }).ReactNativeWebView;
+  const showAppSettings = Boolean(bridge) && navigator.userAgent.includes('PontoAppSettings/1');
+
+  function openAppSettings() {
+    setMobileMenuOpen(false);
+    bridge?.postMessage(JSON.stringify({ type: 'PONTO_OPEN_SETTINGS' }));
+  }
+
+  const settingsItem = showAppSettings && (
+    <button
+      type="button"
+      onClick={openAppSettings}
+      className="w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      <Settings className="w-5 h-5" aria-hidden="true" />
+      <span>Configurações</span>
+    </button>
+  );
+
   const visibleMenuItems = menuItems.filter(item => !item.adminOnly || isAdmin);
 
   return (
@@ -72,6 +92,7 @@ export default function DashboardLayout() {
               </Link>
             );
           })}
+          {settingsItem}
         </div>
 
         <div className="p-4 border-t border-border">
@@ -143,6 +164,7 @@ export default function DashboardLayout() {
               </Link>
             );
           })}
+          {settingsItem}
         </div>
 
         <div className="p-2 border-t border-border mt-auto pt-4">

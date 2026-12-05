@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 const preferenceKey = 'ponto.local-lock.v1';
 const supported = Platform.OS !== 'ios' || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
-type SessionView = (props: { freshLogin: boolean; onSession: (signedIn: boolean) => void }) => ReactNode;
+type SessionView = (props: { freshLogin: boolean; onSession: (signedIn: boolean) => void; onOpenSettings: () => void }) => ReactNode;
 
 export default function AppLock({ children }: { children: SessionView }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -106,12 +106,11 @@ export default function AppLock({ children }: { children: SessionView }) {
           accessibilityElementsHidden={showLock}
           pointerEvents={showLock ? 'none' : 'auto'}
         >
-          {!showLock && signedIn && (
-            <SafeAreaView edges={['left', 'right']} style={styles.settings}>
-              <LockButton label="Configurações" busy={false} onPress={() => setSettings(true)} />
-            </SafeAreaView>
-          )}
-          {children({ freshLogin, onSession })}
+          {children({
+            freshLogin,
+            onSession,
+            onOpenSettings: () => { if (signedIn && !showLock) setSettings(true); },
+          })}
         </SafeAreaView>
       ) : null}
       {showLock && (
@@ -147,7 +146,8 @@ export default function AppLock({ children }: { children: SessionView }) {
       <Modal visible={settings && !showLock} animationType="slide" onRequestClose={() => setSettings(false)}>
         <SafeAreaView style={styles.center}>
           <Text accessibilityRole="header" style={styles.title}>Configurações</Text>
-          <Text style={styles.copy}>Segurança · Desbloqueio do Ponto neste aparelho</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Segurança</Text>
+          <Text style={styles.copy}>Desbloqueio do Ponto neste aparelho</Text>
           <Text style={styles.copy}>{enabled ? 'Biometria ativada' : 'Biometria desativada'}</Text>
           {message ? <Text accessibilityRole="alert" style={styles.copy}>{message}</Text> : null}
           <LockButton
@@ -173,8 +173,8 @@ function LockButton({ label, busy, onPress }: { label: string; busy: boolean; on
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#ffffff' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, backgroundColor: '#f0fdf4' },
-  settings: { paddingHorizontal: 12, paddingVertical: 4, alignItems: 'center', backgroundColor: '#f0fdf4' },
   title: { color: '#14532d', fontSize: 30, fontWeight: '700' },
+  sectionTitle: { color: '#14532d', fontSize: 19, fontWeight: '600' },
   copy: { color: '#1f2937', textAlign: 'center', fontSize: 15 },
   button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18 },
   buttonText: { color: '#166534', fontWeight: '700', fontSize: 15 },
