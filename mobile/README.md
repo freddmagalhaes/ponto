@@ -1,38 +1,45 @@
-# PontoApp Mobile (Expo)
+# PontoApp Mobile
 
-Aplicativo mobile oficial do **PontoApp**, construído com **Expo** e **React Native WebView**, permitindo rodar 100% das funcionalidades do sistema no celular via **Expo Go** ou compilação nativa, com:
+Aplicativo Android e iOS com Expo SDK 58 e React Native. A tela atual carrega o sistema Ponto na Vercel e mantém navegação, geolocalização e compartilhamento de relatórios PDF.
 
-- Detecção dinâmica de IP da máquina de desenvolvimento
-- Geolocalização nativa para batida de ponto
-- Suporte a navegação pelo botão voltar físico do Android
-- Indicador de carregamento e tela de fallback com opção de alterar URL
+## Abrir no Expo Go pelo QR code
 
----
+Na pasta mobile, execute:
 
-## Como Rodar no Celular via Expo Go
-
-### 1. Iniciar o servidor web
-Na raiz do projeto (`ponto`), inicie o Vite com acesso à rede local:
-```bash
-npm run dev:host
+```powershell
+npm ci
+npm start
 ```
 
-### 2. Iniciar o aplicativo Expo
-Em outro terminal (ou na pasta `mobile`):
-```bash
-npm run mobile
-# ou: cd mobile && npx expo start
+Com o celular e o computador na mesma rede Wi-Fi, abra o Expo Go compatível com o SDK 58. No Android, escolha **Scan QR code** dentro do Expo Go e aponte para o QR exibido no terminal. No iOS, use a câmera conforme o fluxo de abertura do Expo Go. O QR aponta para o servidor de desenvolvimento do app. A tela do Ponto acessa a Vercel pela internet.
+
+Se a porta 8081 estiver em uso pelo TI Flow, execute `npm start -- --port 8082`. O terminal exibirá o QR para a porta escolhida. A opção **Alterar URL do servidor** da tela de recuperação permite testar outro endereço.
+
+## Organização
+
+- `src/app/` contém as rotas do Expo Router e o layout raiz.
+- `src/features/ponto/` contém a tela, o endereço do serviço e o compartilhamento de relatórios.
+- A prévia no navegador oferece um link para o sistema web. A WebView faz parte do app Android e iOS.
+
+O app permanece na pasta mobile do repositório, com dependências e lockfile próprios. A fila offline e o desbloqueio biométrico previstos no plano terão implementação própria.
+
+## Verificação
+
+```powershell
+npm run typecheck
+npm run lint
+npm run export:android
+npm run export:ios
 ```
 
-### 3. Abrir no celular
-1. Instale o aplicativo **Expo Go** na Google Play Store (Android) ou App Store (iOS).
-2. Certifique-se de que o celular e o computador estejam conectados na **mesma rede Wi-Fi**.
-3. **No Android**: Abra o app Expo Go e selecione *"Scan QR Code"* para ler o código QR do terminal.
-4. **No iPhone**: Abra o aplicativo da Câmera nativa e aponte para o QR Code.
+## Instalação e biometria
 
----
+O perfil preview gera um APK Android assinado para instalar no aparelho e usar sem iniciar o Expo Go:
 
-## Configuração de URL
-Por padrão, o app detecta o IP do seu computador na rede local e conecta a `http://<SEU_IP>:5173`.
+```powershell
+npx eas-cli@27.11.0 build --platform android --profile preview
+```
 
-Se você publicar a versão web na Vercel, Netlify ou outro servidor de produção (ex: `https://ponto.suaempresa.com`), você pode simplesmente tocar em **"Alterar URL do Servidor"** no topo da tela do app e inserir o link de produção!
+Abra o PontoApp e toque em **Ativar biometria** na parte inferior. Confirme a digital ou o rosto no aviso do sistema. Depois de ativada, a proteção é solicitada ao abrir o app e ao voltar após deixá-lo em segundo plano. O código do aparelho pode ser oferecido pelo sistema no desbloqueio. O login por e-mail e senha do Ponto continua disponível na tela do sistema. A proteção guarda somente a preferência no armazenamento seguro e a autenticação acontece no aparelho.
+
+No Android o comportamento pode ser testado também pelo Expo Go. No iPhone, Face ID requer um build próprio e a distribuição para aparelhos físicos depende do provisionamento Apple. O APK funciona sem o servidor Metro, mas o sistema de ponto ainda precisa de internet. A marcação offline continua prevista no plano.
