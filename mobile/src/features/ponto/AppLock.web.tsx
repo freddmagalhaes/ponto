@@ -1,7 +1,5 @@
-import type { ReactNode } from 'react';
+import PontoScreen from './PontoScreen';
 
-export default function AppLock({ children }: {
-  children: (props: { freshLogin: boolean; onSession: (signedIn: boolean) => void; onOpenSettings: () => void }) => ReactNode;
-}) {
-  return <>{children({ freshLogin: false, onSession: () => {}, onOpenSettings: () => {} })}</>;
+export default function AppLock() {
+  return <PontoScreen />;
 }

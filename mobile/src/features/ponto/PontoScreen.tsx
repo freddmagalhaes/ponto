@@ -15,9 +15,10 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { sharePontoReport } from './shareReport';
 import { PONTO_URL } from './config';
 
-export default function PontoScreen({ freshLogin = false, onSession, onOpenSettings, onTheme, blocked = false, theme = 'light' }: {
+export default function PontoScreen({ freshLogin = false, onSession, onSignOut, onOpenSettings, onTheme, blocked = false, theme = 'light' }: {
   freshLogin?: boolean;
-  onSession?: (signedIn: boolean) => void;
+  onSession?: (signedIn: boolean, userId: string | null) => void;
+  onSignOut?: () => void;
   onOpenSettings?: () => void;
   onTheme?: (theme: 'dark' | 'light') => void;
   blocked?: boolean;
@@ -110,8 +111,12 @@ export default function PontoScreen({ freshLogin = false, onSession, onOpenSetti
       const message: unknown = JSON.parse(nativeEvent.data);
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_SESSION') {
         if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin && 'signedIn' in message && typeof message.signedIn === 'boolean') {
-          onSession?.(message.signedIn);
+          onSession?.(message.signedIn, 'userId' in message && typeof message.userId === 'string' ? message.userId : null);
         }
+        return;
+      }
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_SIGN_OUT') {
+        if (new URL(nativeEvent.url).origin === new URL(PONTO_URL).origin) onSignOut?.();
         return;
       }
       if (message && typeof message === 'object' && 'type' in message && message.type === 'PONTO_OPEN_SETTINGS') {

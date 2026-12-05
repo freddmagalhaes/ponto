@@ -1,31 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import PontoScreen from './PontoScreen';
 
 const preferenceKey = 'ponto.local-lock.v1';
 const themeKey = 'ponto.theme.v1';
 const supported = Platform.OS !== 'ios' || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
 type Theme = 'light' | 'dark';
-type SessionView = (props: {
-  freshLogin: boolean;
-  blocked: boolean;
-  theme: Theme;
-  onSession: (signedIn: boolean) => void;
-  onOpenSettings: () => void;
-  onTheme: (theme: Theme) => void;
-}) => ReactNode;
-
 const colors = {
   light: { background: '#f8fafc', card: '#ffffff', text: '#0f172a', muted: '#475569', border: '#cbd5e1', primary: '#166534', buttonText: '#ffffff', badge: '#dcfce7' },
   dark: { background: '#09090b', card: '#09090b', text: '#fafafa', muted: '#a1a1aa', border: '#27272a', primary: '#22c55e', buttonText: '#052e16', badge: '#052e16' },
 };
 
-export default function AppLock({ children }: { children: SessionView }) {
+export default function AppLock() {
   const systemTheme = useColorScheme();
   const [pontoTheme, setPontoTheme] = useState<Theme>();
   const theme = pontoTheme ?? (systemTheme === 'dark' ? 'dark' : 'light');
@@ -40,6 +32,8 @@ export default function AppLock({ children }: { children: SessionView }) {
   const prompted = useRef(false);
   const [appState, setAppState] = useState(AppState.currentState);
   const [signedIn, setSignedIn] = useState(false);
+  const account = useRef<string | null>(null);
+  const biometricOwner = useRef<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [freshLogin, setFreshLogin] = useState(false);
   const [webViewKey, setWebViewKey] = useState(0);
@@ -52,16 +46,15 @@ export default function AppLock({ children }: { children: SessionView }) {
     return () => { mounted = false; };
   }, []);
 
-  function onSession(active: boolean) {
-    if (active && freshLogin) return;
-    setSignedIn(active);
-    if (active) return;
-
+  function onSignOut() {
+    account.current = null;
+    setSignedIn(false);
     setSettings(false);
     setFreshLogin(false);
     setLocked(false);
     setCanLoadPonto(true);
     if (enabled) {
+      biometricOwner.current = null;
       setEnabled(false);
       void SecureStore.setItemAsync(preferenceKey, 'disabled').catch(() => {
         setMessage('Não foi possível salvar a preferência de biometria neste aparelho.');
@@ -69,11 +62,35 @@ export default function AppLock({ children }: { children: SessionView }) {
     }
   }
 
+  function onSession(active: boolean, userId: string | null) {
+    if (freshLogin) {
+      if (!active) onSignOut();
+      return;
+    }
+    account.current = userId;
+    setSignedIn(active);
+    if (!active) setSettings(false);
+    if (!enabled || !active || !userId) return;
+
+    if (biometricOwner.current && biometricOwner.current !== userId) {
+      // An account change must always start with fresh biometric enrollment.
+      biometricOwner.current = null;
+      setEnabled(false);
+      setLocked(false);
+      void SecureStore.setItemAsync(preferenceKey, 'disabled').catch(() => {});
+    } else if (!biometricOwner.current) {
+      // Adopt a device preference saved by an older build for the current account.
+      biometricOwner.current = userId;
+      void SecureStore.setItemAsync(preferenceKey, 'user:' + userId).catch(() => {});
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
     void SecureStore.getItemAsync(preferenceKey).then(value => {
       if (!mounted) return;
-      const protectedApp = value === 'enabled';
+      biometricOwner.current = value?.startsWith('user:') ? value.slice(5) : null;
+      const protectedApp = value === 'enabled' || Boolean(biometricOwner.current);
       setEnabled(protectedApp);
       setLocked(protectedApp);
       setCanLoadPonto(!protectedApp);
@@ -104,9 +121,16 @@ export default function AppLock({ children }: { children: SessionView }) {
         setMessage('Para usar Face ID neste iPhone, abra a versão instalável do Ponto.');
         return;
       }
-      if (purpose === 'enable' && !(await LocalAuthentication.isEnrolledAsync())) {
-        setMessage('Cadastre a digital ou o rosto nas configurações do celular para ativar.');
-        return;
+      if (purpose === 'enable') {
+        if (!account.current) {
+          setMessage('Reabra o Ponto após entrar na conta para atualizar a configuração.');
+          return;
+        }
+        const level = await LocalAuthentication.getEnrolledLevelAsync();
+        if (level < LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG) {
+          setMessage('Cadastre uma digital ou outra biometria compatível nas configurações do aparelho.');
+          return;
+        }
       }
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: purpose === 'enable' ? 'Ativar biometria no Ponto' : 'Confirme sua identidade no Ponto',
@@ -126,7 +150,10 @@ export default function AppLock({ children }: { children: SessionView }) {
       }
 
       if (purpose !== 'unlock') {
-        await SecureStore.setItemAsync(preferenceKey, purpose === 'enable' ? 'enabled' : 'disabled');
+        const owner = purpose === 'enable' ? account.current : null;
+        if (purpose === 'enable' && !owner) return;
+        await SecureStore.setItemAsync(preferenceKey, owner ? 'user:' + owner : 'disabled');
+        biometricOwner.current = owner;
         setEnabled(purpose === 'enable');
       }
       setCanLoadPonto(true);
@@ -166,26 +193,26 @@ export default function AppLock({ children }: { children: SessionView }) {
           accessibilityElementsHidden={blocked}
           pointerEvents={blocked ? 'none' : 'auto'}
         >
-          <View key={webViewKey} style={styles.container}>
-            {children({
-              freshLogin,
-              blocked,
-              theme,
-              onTheme: value => {
-                if (value !== pontoTheme) {
-                  setPontoTheme(value);
-                  void SecureStore.setItemAsync(themeKey, value).catch(() => {});
-                }
-              },
-              onSession,
-              onOpenSettings: () => {
-                if (signedIn && !showLock) {
-                  setMessage('');
-                  setSettings(true);
-                }
-              },
-            })}
-          </View>
+          <PontoScreen
+            key={webViewKey}
+            freshLogin={freshLogin}
+            blocked={blocked}
+            theme={theme}
+            onTheme={value => {
+              if (value !== pontoTheme) {
+                setPontoTheme(value);
+                void SecureStore.setItemAsync(themeKey, value).catch(() => {});
+              }
+            }}
+            onSession={onSession}
+            onSignOut={onSignOut}
+            onOpenSettings={() => {
+              if (signedIn && !showLock) {
+                setMessage('');
+                setSettings(true);
+              }
+            }}
+          />
         </SafeAreaView>
       )}
       {showLock && (

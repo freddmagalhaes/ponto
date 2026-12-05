@@ -95,7 +95,7 @@ export default function App() {
   useEffect(() => {
     if (isLoading || (freshLogin && new URLSearchParams(window.location.search).has('ponto_login'))) return;
     const bridge = (window as NativeWindow).ReactNativeWebView;
-    bridge?.postMessage(JSON.stringify({ type: 'PONTO_SESSION', signedIn: Boolean(user) }));
+    bridge?.postMessage(JSON.stringify({ type: 'PONTO_SESSION', signedIn: Boolean(user), userId: user?.id ?? null }));
   }, [isLoading, user]);
 
   useEffect(() => {

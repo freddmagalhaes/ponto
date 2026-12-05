@@ -39,6 +39,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   signOut: async () => {
     const { error } = await supabase.auth.signOut({ scope: 'local' });
     if (error) throw error;
+    const bridge = (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } }).ReactNativeWebView;
+    bridge?.postMessage(JSON.stringify({ type: 'PONTO_SIGN_OUT' }));
     set({ user: null, session: null, employeeData: null });
   },
 }));
