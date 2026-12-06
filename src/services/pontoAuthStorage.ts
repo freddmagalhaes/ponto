@@ -47,6 +47,9 @@ function requestStorage(operation: AuthStorageOperation, key: string, value?: st
 }
 
 export function createPontoAuthStorage(previousKey: string) {
+  // Supabase stores the user in the session itself. The separate key is only
+  // consulted for legacy migration and cleared by sign-out.
+  const separateUserKey = pontoAuthStorageKey + '-user';
   const oldKey = (key: string) => previousKey + key.slice(pontoAuthStorageKey.length);
   const removeLegacy = (key: string) => {
     try { localStorage.removeItem(oldKey(key)); } catch { /* Web storage may be unavailable. */ }
@@ -54,12 +57,14 @@ export function createPontoAuthStorage(previousKey: string) {
 
   return {
     async getItem(key: string): Promise<string | null> {
-      const saved = await requestStorage('get', key);
-      if (saved !== null) return saved;
+      if (key !== separateUserKey) {
+        const saved = await requestStorage('get', key);
+        if (saved !== null) return saved;
+      }
 
       let legacy: string | null;
       try { legacy = localStorage.getItem(oldKey(key)); } catch { return null; }
-      if (legacy !== null) {
+      if (legacy !== null && key !== separateUserKey) {
         await requestStorage('set', key, legacy);
         removeLegacy(key);
       }
@@ -70,7 +75,7 @@ export function createPontoAuthStorage(previousKey: string) {
       removeLegacy(key);
     },
     async removeItem(key: string): Promise<void> {
-      await requestStorage('remove', key);
+      if (key !== separateUserKey) await requestStorage('remove', key);
       removeLegacy(key);
     },
   };

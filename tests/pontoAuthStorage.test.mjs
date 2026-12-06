@@ -4,7 +4,7 @@ import { createPontoAuthStorage, pontoAuthStorageKey } from '../src/services/pon
 
 test('migrates once, restores, and removes the mobile session through the native bridge', async () => {
   const previousKey = 'sb-test-auth-token';
-  const localValues = new Map([[previousKey, 'test-session']]);
+  const localValues = new Map([[previousKey, 'test-session'], [previousKey + '-user', 'test-user']]);
   const nativeValues = new Map();
   const messages = [];
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -39,9 +39,13 @@ test('migrates once, restores, and removes the mobile session through the native
     assert.equal(localValues.has(previousKey), false);
     const reopened = createPontoAuthStorage(previousKey);
     assert.equal(await reopened.getItem(pontoAuthStorageKey), 'test-session');
+    assert.equal(await reopened.getItem(pontoAuthStorageKey + '-user'), 'test-user');
     await reopened.removeItem(pontoAuthStorageKey);
+    await reopened.removeItem(pontoAuthStorageKey + '-code-verifier');
+    await reopened.removeItem(pontoAuthStorageKey + '-user');
+    assert.equal(localValues.has(previousKey + '-user'), false);
     assert.equal(await storage.getItem(pontoAuthStorageKey), null);
-    assert.deepEqual(messages, ['get', 'set', 'get', 'remove', 'get']);
+    assert.deepEqual(messages, ['get', 'set', 'get', 'remove', 'remove', 'get']);
   } finally {
     delete globalThis.window;
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
