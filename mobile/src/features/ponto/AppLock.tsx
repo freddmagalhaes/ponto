@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import PontoScreen from './PontoScreen';
+import { listenForLockLifecycle } from './lockLifecycle';
 
 const preferenceKey = 'ponto.local-lock.v1';
 const themeKey = 'ponto.theme.v1';
@@ -29,8 +30,10 @@ export default function AppLock() {
   const [message, setMessage] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const pending = useRef(false);
+  const nativePrompt = useRef(false);
+  const lockEpoch = useRef(0);
   const prompted = useRef(false);
-  const [appState, setAppState] = useState(AppState.currentState);
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [signedIn, setSignedIn] = useState(false);
   const account = useRef<string | null>(null);
   const biometricOwner = useRef<string | null>(null);
@@ -101,19 +104,28 @@ export default function AppLock() {
   }, [loadAttempt]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => {
-      setAppState(state);
-      if (state === 'background' && !pending.current) {
+    return listenForLockLifecycle(
+      AppState,
+      Platform.OS === 'android',
+      () => nativePrompt.current,
+      () => {
+        lockEpoch.current += 1;
         prompted.current = false;
+        setForeground(false);
         setLocked(true);
-      }
-    });
-    return () => subscription.remove();
+        setSettings(false);
+      },
+      () => setForeground(true),
+    );
   }, []);
+
+  const closeSettings = useCallback(() => setSettings(false), []);
 
   const authenticate = useCallback(async (purpose: 'enable' | 'unlock' | 'disable') => {
     if (pending.current) return;
     pending.current = true;
+    if (purpose === 'unlock') prompted.current = true;
+    const epoch = lockEpoch.current;
     setBusy(true);
     setMessage('');
     try {
@@ -132,18 +144,22 @@ export default function AppLock() {
           return;
         }
       }
+      nativePrompt.current = true;
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: purpose === 'enable' ? 'Ativar biometria no Ponto' : 'Confirme sua identidade no Ponto',
         cancelLabel: 'Cancelar',
         disableDeviceFallback: purpose !== 'disable',
         biometricsSecurityLevel: 'strong',
       });
+      nativePrompt.current = false;
       if (!result.success) {
         if (result.error === 'not_enrolled' || result.error === 'not_available') {
           setMessage('O aparelho não tem uma biometria compatível disponível. Confira as configurações do celular.');
         } else if (result.error === 'lockout') {
           setMessage('O aparelho bloqueou a biometria. Aguarde ou entre com e-mail e senha.');
-        } else if (result.error !== 'user_cancel' && result.error !== 'app_cancel' && result.error !== 'system_cancel') {
+        } else if (result.error === 'app_cancel' || result.error === 'system_cancel') {
+          setMessage('O aparelho interrompeu a solicitação de biometria. Tente novamente.');
+        } else if (result.error !== 'user_cancel') {
           setMessage('A biometria não foi confirmada. Você pode tentar novamente.');
         }
         return;
@@ -157,10 +173,16 @@ export default function AppLock() {
         setEnabled(purpose === 'enable');
       }
       setCanLoadPonto(true);
-      setLocked(false);
+      if (lockEpoch.current === epoch && AppState.currentState !== 'background') {
+        setLocked(false);
+      } else {
+        prompted.current = false;
+        setLocked(true);
+      }
     } catch {
       setMessage('Não foi possível concluir a autenticação. Tente novamente.');
     } finally {
+      nativePrompt.current = false;
       pending.current = false;
       setBusy(false);
     }
@@ -171,11 +193,11 @@ export default function AppLock() {
   const blocked = showLock || showSettings;
 
   useEffect(() => {
-    if (enabled && locked && !freshLogin && !busy && !prompted.current && appState === 'active') {
+    if (enabled && locked && !freshLogin && !busy && !prompted.current && foreground) {
       prompted.current = true;
       void authenticate('unlock');
     }
-  }, [appState, authenticate, busy, enabled, freshLogin, locked]);
+  }, [authenticate, busy, enabled, foreground, freshLogin, locked]);
 
   function retryLogin() {
     setMessage('');
@@ -197,6 +219,7 @@ export default function AppLock() {
             key={webViewKey}
             freshLogin={freshLogin}
             blocked={blocked}
+            onBlockedBack={showSettings ? closeSettings : undefined}
             theme={theme}
             onTheme={value => {
               if (value !== pontoTheme) {
@@ -250,10 +273,10 @@ export default function AppLock() {
           </ScrollView>
         </SafeAreaView>
       )}
-      <Modal visible={showSettings} animationType="slide" presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setSettings(false)}>
-        <SafeAreaView style={[styles.container, { backgroundColor: palette.background }]}>
+      {showSettings && (
+        <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor: palette.background }]} accessibilityViewIsModal>
           <View style={[styles.header, { backgroundColor: palette.card, borderColor: palette.border }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao Ponto" onPress={() => setSettings(false)} style={styles.back}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao Ponto" onPress={closeSettings} style={styles.back}>
               <Text style={[styles.backArrow, { color: palette.text }]}>‹</Text>
             </Pressable>
             <Text accessibilityRole="header" style={[styles.headerTitle, { color: palette.text }]}>Configurações</Text>
@@ -279,7 +302,7 @@ export default function AppLock() {
             </View>
           </ScrollView>
         </SafeAreaView>
-      </Modal>
+      )}
     </View>
   );
 }

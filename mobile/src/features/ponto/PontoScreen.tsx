@@ -18,13 +18,14 @@ import { handleAuthStorage } from './authStorage';
 
 const pontoOrigin = new URL(PONTO_URL).origin;
 
-export default function PontoScreen({ freshLogin = false, onSession, onSignOut, onOpenSettings, onTheme, blocked = false, theme = 'light' }: {
+export default function PontoScreen({ freshLogin = false, onSession, onSignOut, onOpenSettings, onTheme, blocked = false, onBlockedBack, theme = 'light' }: {
   freshLogin?: boolean;
   onSession?: (signedIn: boolean, userId: string | null) => void;
   onSignOut?: () => void;
   onOpenSettings?: () => void;
   onTheme?: (theme: 'dark' | 'light') => void;
   blocked?: boolean;
+  onBlockedBack?: () => void;
   theme?: 'dark' | 'light';
 }) {
   const [currentUrl, setCurrentUrl] = useState(freshLogin ? PONTO_URL + '/login?ponto_login=1' : PONTO_URL);
@@ -71,7 +72,10 @@ export default function PontoScreen({ freshLogin = false, onSession, onSignOut, 
   // Trata o botão Voltar físico do Android para navegar dentro do WebView
   useEffect(() => {
     const onBackPress = () => {
-      if (blocked) return true;
+      if (blocked) {
+        onBlockedBack?.();
+        return true;
+      }
       if (canGoBack && webViewRef.current) {
         webViewRef.current.goBack();
         return true;
@@ -81,7 +85,7 @@ export default function PontoScreen({ freshLogin = false, onSession, onSignOut, 
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backHandler.remove();
-  }, [blocked, canGoBack]);
+  }, [blocked, canGoBack, onBlockedBack]);
 
   const handleReload = () => {
     setHasError(false);
