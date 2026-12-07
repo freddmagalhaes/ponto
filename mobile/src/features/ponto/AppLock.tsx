@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
@@ -11,6 +11,8 @@ import { listenForLockLifecycle } from './lockLifecycle';
 const preferenceKey = 'ponto.local-lock.v1';
 const themeKey = 'ponto.theme.v1';
 const supported = Platform.OS !== 'ios' || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+const apkUrl = 'https://github.com/freddmagalhaes/ponto/releases/latest/download/PontoApp.apk';
+const showApkDownload = Platform.OS === 'android' && process.env.EXPO_PUBLIC_APK_DOWNLOAD === '1';
 
 type Theme = 'light' | 'dark';
 const colors = {
@@ -300,6 +302,19 @@ export default function AppLock() {
                 onPress={() => void authenticate(enabled ? 'disable' : 'enable')}
               />
             </View>
+            {showApkDownload && (
+              <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.border }]}>
+                <Text accessibilityRole="header" style={[styles.label, { color: palette.text }]}>Aplicativo Android</Text>
+                <LockButton
+                  palette={palette}
+                  secondary
+                  label="Baixar APK"
+                  onPress={() => void Linking.openURL(apkUrl).catch(() => {
+                    Alert.alert('PontoApp', 'Não foi possível abrir o download. Tente novamente.');
+                  })}
+                />
+              </View>
+            )}
           </ScrollView>
         </SafeAreaView>
       )}
