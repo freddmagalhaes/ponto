@@ -44,18 +44,31 @@ export default function DashboardLayout() {
   }, [location.pathname]);
 
   const bridge = (window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } }).ReactNativeWebView;
-  const showAppSettings = Boolean(bridge) && /\bPontoAppSettings\/[12]\b/.test(navigator.userAgent);
+  const isPontoApp = /\bPontoAppSettings\/[12]\b/.test(navigator.userAgent);
+  const isEmbedded = Boolean(bridge) || isPontoApp;
 
   function openAppSettings() {
     setMobileMenuOpen(false);
     bridge?.postMessage(JSON.stringify({ type: 'PONTO_OPEN_SETTINGS' }));
   }
 
-  const settingsItem = showAppSettings && (
+  const settingsClass = 'w-full flex items-center space-x-3 px-4 py-3 rounded-lg';
+  const inactiveSettingsClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
+  const settingsItem = !isEmbedded ? (
+    <Link
+      to="/configuracoes"
+      onClick={() => setMobileMenuOpen(false)}
+      aria-current={location.pathname === '/configuracoes' ? 'page' : undefined}
+      className={`${settingsClass} ${location.pathname === '/configuracoes' ? 'bg-primary/10 text-primary font-medium' : inactiveSettingsClass}`}
+    >
+      <Settings className="w-5 h-5" aria-hidden="true" />
+      <span>Configurações</span>
+    </Link>
+  ) : isPontoApp && bridge && (
     <button
       type="button"
       onClick={openAppSettings}
-      className="w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+      className={`${settingsClass} ${inactiveSettingsClass}`}
     >
       <Settings className="w-5 h-5" aria-hidden="true" />
       <span>Configurações</span>
@@ -223,7 +236,7 @@ export default function DashboardLayout() {
         </div>
 
         <div className="min-w-0 p-4 sm:p-6 md:p-8 flex-1 max-w-7xl mx-auto w-full">
-          <Outlet />
+          <Outlet context={isEmbedded} />
         </div>
       </main>
 

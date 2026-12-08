@@ -12,6 +12,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 
 // Pages
 import Login from './pages/Login';
+import Settings from './pages/Settings';
 import Dashboard from './pages/Dashboard';
 import Employees from './pages/Employees';
 import MyRecords from './pages/MyRecords';
@@ -132,6 +133,7 @@ export default function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/historico" element={<MyRecords />} />
             <Route path="/registrar" element={<Ponto />} />
+            <Route path="/configuracoes" element={<Settings />} />
             
             {/* Admin only */}
             <Route element={<ProtectedRoute requiredRole="admin" />}>
