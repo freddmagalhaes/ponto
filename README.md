@@ -112,7 +112,7 @@ A tela de registro mantém os dois botões. Depois da entrada, **Saída** permit
 
 O formulário manual aceita os dois horários de almoço ou ambos vazios. Os totais são apurados ao encerrar a jornada, descontando o intervalo das horas trabalhadas e noturnas e calculando as extras sobre o tempo efetivo. Registros antigos sem intervalo mantêm o comportamento anterior. O CSV continua com quatro colunas e preserva o almoço existente ao atualizar uma data; horários incompatíveis são rejeitados.
 
-Para bancos existentes, aplicar `supabase/migrations/20261102112153_add_lunch_punches.sql` antes de publicar esta versão. A migração adiciona apenas duas colunas opcionais e uma validação de ordem; não recalcula o histórico. O `supabase_schema.sql` já inclui essa estrutura para bancos novos.
+Para bancos existentes, aplicar `supabase/migrations/20261102112153_add_lunch_punches.sql` antes de publicar esta versão. A migração adiciona apenas duas colunas opcionais e uma validação de ordem; não recalcula o histórico. O `supabase/schema.sql` já inclui essa estrutura para bancos novos.
 
 Testes de cálculo (Node.js 24): `npm test`. Verificação de produção: `npm run build`.
 
